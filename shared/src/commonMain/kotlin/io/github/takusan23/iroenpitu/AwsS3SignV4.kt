@@ -28,10 +28,10 @@ private val yearMonthDayDateFormat = DateTimeComponents.Format {
     byUnicodePattern("yyyyMMdd")
 }
 
-/** AWS Sigv4 署名を作る */
+/** AWS Sigv4 署名を作る url は既に URL エンコードされていることを確認してください（クエリパラメータはエンコード済みとみなして扱います） */
 @OptIn(ExperimentalStdlibApi::class)
 internal fun generateAwsSign(
-    url: String,
+    encodedUrl: String,
     httpMethod: String = "GET",
     contentType: String? = null,
     region: String = "ap-northeast-1",
@@ -43,7 +43,7 @@ internal fun generateAwsSign(
     requestHeader: HashMap<String, String> = hashMapOf(),
     payloadSha256: String = "".sha256().toHexString()
 ): String {
-    val httpUrl = Url(urlString = url)
+    val httpUrl = Url(urlString = encodedUrl)
 
     // リクエストヘッダーになければ追加
     requestHeader.putIfAbsent("x-amz-date", amzDateString)
@@ -59,7 +59,6 @@ internal fun generateAwsSign(
     val canonicalUri = httpUrl.encodedPath.encodeURLPath().ifBlank { "/" }
     val canonicalQueryString = httpUrl.parameters
         .names()
-        .map { it.encodeURLParameter() }
         .sortedBy { name -> name }
         .associateWith { name -> httpUrl.parameters[name]?.encodeURLParameter() }
         .toList()

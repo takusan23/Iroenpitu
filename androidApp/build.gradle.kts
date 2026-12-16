@@ -22,7 +22,11 @@ kotlin {
 
 android {
     namespace = "io.github.takusan23.iroenpitu"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinorLevel.get().toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.takusan23.iroenpitu"

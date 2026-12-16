@@ -9,6 +9,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.request.url
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.encodeURLParameter
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -20,8 +21,10 @@ object AwsS3Client {
     private val httpClient = HttpClient()
 
     // xml パーサーの代わりに正規表現
-    private val regexKey = "<Key>(.*?)</Key>".toRegex()
-    private val regexLastModified = "<LastModified>(.*?)</LastModified>".toRegex()
+    private val REGEX_KEY = "<Key>(.*?)</Key>".toRegex()
+    private val REGEX_LAST_MODIFIED = "<LastModified>(.*?)</LastModified>".toRegex()
+    private val REGEX_IS_TRUNCATED = "<IsTruncated>(.*?)</IsTruncated>".toRegex()
+    private val REGEX_NEXT_CONTINUATION_TOKEN = "<NextContinuationToken>(.*?)</NextContinuationToken>".toRegex()
 
     /**
      * バケット内のオブジェクト一覧を取得する
@@ -29,57 +32,19 @@ object AwsS3Client {
      * @param bucketName バケット名
      */
     suspend fun getObjectList(bucketName: String): List<ListObject> {
-        // 認証情報を読み出す
-        val (region, accessKey, secretAccessKey) = loadAwsCredential() ?: return emptyList()
-
-        val now = Clock.System.now()
-        val url = "https://s3.$region.amazonaws.com/$bucketName/?list-type=2"
-        val amzDateString = now.formatAmzDateString()
-        val yyyyMMddString = now.formatYearMonthDayDateString()
-
-        // 署名を作成
-        val requestHeader = hashMapOf(
-            "x-amz-date" to amzDateString,
-            "host" to "s3.$region.amazonaws.com"
-        )
-        val signature = generateAwsSign(
-            url = url,
-            httpMethod = "GET",
-            contentType = null,
-            region = region,
-            service = "s3",
-            amzDateString = amzDateString,
-            yyyyMMddString = yyyyMMddString,
-            secretAccessKey = secretAccessKey,
-            accessKey = accessKey,
-            requestHeader = requestHeader
-        )
-
-        // レスポンス xml を取得
-        val response = httpClient.get {
-            url(url)
-            headers {
-                // 署名をリクエストヘッダーにつける
-                requestHeader.forEach { (name, value) ->
-                    this[name] = value
-                }
-                this["Authorization"] = signature
+        // すべて取得するため
+        val allContentsList = mutableListOf<ListObject>()
+        var nextContinuationToken: String? = null
+        while (true) {
+            val listObjectsV2Result = getListObjectsV2(bucketName, nextContinuationToken) ?: break
+            allContentsList += listObjectsV2Result.contents
+            nextContinuationToken = listObjectsV2Result.nextContinuationToken
+            if (!listObjectsV2Result.isTruncated) {
+                break
             }
         }
-
-        // XML パーサー入れるまでもないので、正規表現で戦う、、、
-        val responseXml = response.bodyAsText()
-        val keyList = regexKey.findAll(responseXml).toList().map { it.groupValues[1] }
-        val lastModifiedList = regexLastModified.findAll(responseXml).toList().map { it.groupValues[1] }
-
-        // data class
-        // 同じ数ずつあるはず
-        return keyList.indices.map { index ->
-            ListObject(
-                key = keyList[index],
-                lastModified = lastModifiedList[index]
-            )
-        }.sortedByDescending { it.lastModified }
+        // 日付ソート
+        return allContentsList.sortedByDescending { it.lastModified }
     }
 
     /**
@@ -109,7 +74,7 @@ object AwsS3Client {
             "host" to "s3.$region.amazonaws.com"
         )
         val signature = generateAwsSign(
-            url = url,
+            encodedUrl = url,
             httpMethod = "PUT",
             contentType = null,
             region = region,
@@ -160,7 +125,7 @@ object AwsS3Client {
             "host" to "s3.$region.amazonaws.com"
         )
         val signature = generateAwsSign(
-            url = url,
+            encodedUrl = url,
             httpMethod = "DELETE",
             contentType = null,
             region = region,
@@ -188,6 +153,79 @@ object AwsS3Client {
     }
 
     /**
+     * S3 バケット内のオブジェクト一覧を取得する
+     *
+     * @param bucketName バケット名
+     * @param continuationToken 続きのトークン
+     * @return オブジェクト一覧
+     */
+    private suspend fun getListObjectsV2(
+        bucketName: String,
+        continuationToken: String? = null
+    ): ListObjectsV2Result? {
+        // 認証情報を読み出す
+        val (region, accessKey, secretAccessKey) = loadAwsCredential() ?: return null
+
+        val now = Clock.System.now()
+        val url = if (continuationToken != null) {
+            // 多分 URL エンコードが必要
+            "https://s3.$region.amazonaws.com/${bucketName}/?list-type=2&continuation-token=${continuationToken.encodeURLParameter()}"
+        } else {
+            "https://s3.$region.amazonaws.com/${bucketName}/?list-type=2"
+        }
+        val amzDateString = now.formatAmzDateString()
+        val yyyyMMddString = now.formatYearMonthDayDateString()
+
+        // 署名を作成
+        val requestHeader = hashMapOf(
+            "x-amz-date" to amzDateString,
+            "host" to "s3.$region.amazonaws.com"
+        )
+        val signature = generateAwsSign(
+            encodedUrl = url,
+            httpMethod = "GET",
+            contentType = null,
+            region = region,
+            service = "s3",
+            amzDateString = amzDateString,
+            yyyyMMddString = yyyyMMddString,
+            secretAccessKey = secretAccessKey,
+            accessKey = accessKey,
+            requestHeader = requestHeader
+        )
+
+        // レスポンス xml を取得
+        val response = httpClient.get {
+            url(url)
+            headers {
+                // 署名をリクエストヘッダーにつける
+                requestHeader.forEach { (name, value) ->
+                    this[name] = value
+                }
+                this["Authorization"] = signature
+            }
+        }
+
+        // XML パーサー入れるまでもないので、正規表現で戦う、、、
+        val responseXml = response.bodyAsText()
+        // XML の上の方にある
+        val isTruncated = REGEX_IS_TRUNCATED.find(responseXml)?.groupValues?.get(1) == "true"
+        val nextContinuationToken = REGEX_NEXT_CONTINUATION_TOKEN.find(responseXml)?.groupValues?.get(1)
+
+        // 画像の分だけある
+        val keyList = REGEX_KEY.findAll(responseXml).toList().map { it.groupValues[1] }
+        val lastModifiedList = REGEX_LAST_MODIFIED.findAll(responseXml).toList().map { it.groupValues[1] }
+        val contents = keyList.indices.map { index ->
+            ListObject(
+                key = keyList[index],
+                lastModified = lastModifiedList[index]
+            )
+        }
+
+        return ListObjectsV2Result(isTruncated, nextContinuationToken, contents)
+    }
+
+    /**
      * [preference]から AWS の認証情報を得る。
      * @return リージョン、アクセスキー、シークレットアクセスキー。ない場合は null
      */
@@ -203,5 +241,11 @@ object AwsS3Client {
     data class ListObject(
         val key: String,
         val lastModified: String
+    )
+
+    private data class ListObjectsV2Result(
+        val isTruncated: Boolean,
+        val nextContinuationToken: String?,
+        val contents: List<ListObject>
     )
 }

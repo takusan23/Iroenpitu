@@ -120,14 +120,13 @@ class AppViewModel(private val scope: CoroutineScope) {
                 bucketName = outputBucket ?: return@launch,
                 key = key
             )
-            // 更新
+            // 更新、数が多いので API は叩きなおさない
             _uiState.update { before ->
                 before.copy(
-                    snackbarMessage = if (isSuccessful) "削除しました。" else "問題が発生しました。"
+                    snackbarMessage = if (isSuccessful) "削除しました。" else "問題が発生しました。",
+                    photoList = before.photoList.filter { it.key != key }
                 )
             }
-            // 更新
-            loadBucketObjectList()
         }
     }
 
