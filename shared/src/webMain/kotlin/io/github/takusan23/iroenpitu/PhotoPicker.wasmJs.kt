@@ -1,5 +1,6 @@
 package io.github.takusan23.iroenpitu
 
+import io.ktor.util.toByteArray
 import kotlinx.browser.document
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow

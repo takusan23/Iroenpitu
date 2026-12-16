@@ -12,16 +12,16 @@
   - 端末を繋いで実行ボタンを押す
 - Web の場合
   - `Gradle`のコマンド入力で
-    - `gradle :composeApp:wasmJsBrowserDevelopmentRun`
+    - `gradle :webApp:wasmJsBrowserDevelopmentRun`
   - ターミナルで
-    - `gradlew :composeApp:wasmJsBrowserDevelopmentRun`
+    - `gradlew :webApp:wasmJsBrowserDevelopmentRun`
 
 # 本番更新
 `GitHub Actions`書いてないので、自分でビルドして、Webブラウザ版なら`S3`や`静的サイトホスティングサービス`にアップロードしてください。  
 
 `Android`は`APK/AAB`を作る手順で。
 
-`web ブラウザ版`は`gradle :composeApp:wasmJsBrowserDistribution`を叩いてください。  
+`web ブラウザ版`は`gradle :webApp:wasmJsBrowserDistribution`を叩いてください。  
 `composeApp/build/dist/wasmJs/productionExecutable`の中身を静的サイト公開すればよいです。
 
 --- default README ---
