@@ -22,7 +22,7 @@
 `Android`は`APK/AAB`を作る手順で。
 
 `web ブラウザ版`は`gradle :webApp:wasmJsBrowserDistribution`を叩いてください。  
-`composeApp/build/dist/wasmJs/productionExecutable`の中身を静的サイト公開すればよいです。
+`webApp/build/dist/wasmJs/productionExecutable`の中身を静的サイト公開すればよいです。
 
 --- default README ---
 
